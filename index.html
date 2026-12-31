@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#fffaf5">
+  <title>小满食账 · 餐厅进销存</title>
+  <link rel="icon" href="./logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="app">
+    <p id="loading">正在读取本机账本…</p>
+    <section id="loadError" class="card info" role="alert" hidden>
+      <h1>应用脚本加载失败</h1>
+      <p>请检查网址、文件和服务器 MIME 设置。所有 .mjs 模块和 sw.js 都应返回 text/javascript，不能是 text/plain 或网页。</p>
+      <p>本机预览请在项目目录运行 <code>node server.mjs</code> 或 <code>python preview.py</code>，再打开终端显示的网址。请勿清除网站数据。</p>
+    </section>
+    <noscript>请启用 JavaScript 后重新加载。</noscript>
+  </div>
+  <dialog id="modal"></dialog>
+  <div id="toast" role="status"></div>
+  <script type="module" src="./app.mjs"
+    onerror="document.getElementById('loading').hidden=true;document.getElementById('loadError').hidden=false"></script>
+</body>
+</html>
