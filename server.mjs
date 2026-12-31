@@ -1,7 +1,7 @@
 import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
-const files = ['index.html','app.mjs','demo.mjs','core.mjs','store.mjs','icons.mjs','style.css','noodles.svg','crate.svg','logo.svg','sw.js']
+const files = ['index.html','app.mjs','demo.mjs','core.mjs','store.mjs','icons.mjs','sheets.mjs','cloud.mjs','style.css','noodles.svg','crate.svg','logo.svg','sw.js']
 const types={html:'text/html',css:'text/css',mjs:'text/javascript',js:'text/javascript',svg:'image/svg+xml'}
 export function serve(port=0,base='/restaurant-inventory/'){
   const server=createServer(async(req,res)=>{

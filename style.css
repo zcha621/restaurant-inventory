@@ -125,6 +125,22 @@ input[type=file]{padding:6px;height:auto}
 .info{max-width:880px;padding:32px}
 .info p{font-size:14px}
 .info h2{margin-top:25px;padding-top:20px;border-top:1px solid var(--line)}
+#cloudPanel{margin:24px 0;padding:18px;background:#f6faf8;border:1px solid #dbeae3;border-radius:14px;overflow-wrap:anywhere}
+#cloudPanel h2{margin:0;padding:0;border:0}
+#cloudPanel p{font-size:13px;margin:10px 0;color:#52615c}
+#cloudPanel label{display:flex;flex-direction:column;gap:6px;font-size:13px;margin-bottom:12px;min-width:0}
+#cloudPanel .fields{grid-template-columns:1fr}
+#cloudPanel .actions{gap:8px}
+#cloudPanel button{height:auto;min-height:38px;padding:7px 12px;white-space:normal;font-size:13px}
+#cloudPanel p button{display:block;margin-top:10px}
+#cloudPanel summary{cursor:pointer;color:#146c56;font-size:13px;margin-top:14px}
+.cloudResult:not(:empty){margin:14px 0;color:#146c56;font-weight:600;font-size:13px}
+.history{padding:12px 0;border-block:1px solid #dbeae3}
+#cloudBadge{font-weight:500}
+@media(max-width:530px){
+ #cloudPanel{padding:12px}
+ #cloudBadge{font-size:12px}
+}
 .notice{background:#fff3d4;padding:12px 18px;border-radius:10px;margin-bottom:15px;color:#86550a}
 dialog{border:none;max-width:95vw;width:510px;max-height:92dvh;padding:0;border-radius:18px;color:inherit;box-shadow:0 20px 70px #20283033}
 dialog.wide{width:665px}

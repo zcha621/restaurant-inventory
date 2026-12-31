@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {csv, emptyBook, day, validate, parseNumber, lineCost, money, qty, readBackup} from '../core.mjs'
+import {csv, emptyBook, day, validate, parseNumber, lineCost, money, qty, readBackup, readBackupBytes, recipeCost, decimal} from '../core.mjs'
 import {sample} from '../demo.mjs'
 const date=day()
 const item={date,type:'item',name:'原料',category:'食材',unit:'千克',opening:1000,low:100,cost:1200,price:1500,edit:0}
@@ -71,6 +71,31 @@ test('备份往返，拒绝伪造结存、未知字段、错误格式及无效�
   for(const patch of [{date:'2023-02-29'},{date:day(1)},{type:'bogus'},{name:'  '},
     {cost:'1'},{price:1.1},{low:-3},{balance:500},{edit:1}])tampered.push(make({...item,...patch}))
   for(const bad of tampered)assert.throws(()=>readBackup(JSON.stringify(bad)))
+})
+test('备份严格解码 UTF-8，保留合法文字和 BOM，拒绝非法字节及截断序列',()=>{
+  const book=make({...item,name:'合成🍜\uFFFD'})
+  const raw=JSON.stringify(book)
+  assert.deepEqual(readBackupBytes(Buffer.from(raw)),book)
+  assert.deepEqual(readBackupBytes(Buffer.from('\uFEFF'+raw)),book)
+  const [start,end]=raw.split('🍜')
+  for(const invalid of [[255],[0xe4,0xb8],[0xc0,0xaf],[0xed,0xa0,0x80]]){
+    const bad=Buffer.concat([Buffer.from(start),Buffer.from(invalid),Buffer.from(end)])
+    // Lossy decoding would still result in syntactically valid JSON.
+    assert.doesNotThrow(()=>readBackup(bad.toString()))
+    assert.throws(()=>readBackupBytes(bad),/UTF-8/)
+  }
+})
+test('合法百行配方成本保留到分，超出安全整数仍能显示，调价后重新计算',()=>{
+  const items=Array.from({length:100},(_,i)=>({...item,name:'食材'+i,opening:0,cost:i===99?1:99999999}))
+  const recipe=items.map((_,i)=>({itemId:i+1,amount:i===99?500:999999999}))
+  const book=make(...items,{...dish,recipe})
+  const state=validate(readBackup(JSON.stringify(book)))
+  const total=recipeCost(state.items,state.dishes.get(101).recipe)
+  assert.equal(total,9899999891100001n)
+  assert.equal(decimal(total,2),'98999998911000.01')
+  assert.equal(money(total),'98,999,998,911,000.01')
+  book.events.push({...items[99],edit:100,cost:0})
+  assert.equal(recipeCost(validate(book).items,recipe),total-1n)
 })
 test('CSV 带 BOM，转义双引号，抑制公式前缀，保留负数',()=>{
   assert.equal(csv([['=1','a"b','-0.125','@a']]),'\uFEFF"\'=1","a""b","-0.125","\'@a"')

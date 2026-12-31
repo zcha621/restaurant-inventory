@@ -1,6 +1,6 @@
 const prefix = 'xiaoman:' + self.registration.scope + ':'
-const cacheName = prefix + '3'
-const files = ['index.html','app.mjs','demo.mjs','core.mjs','store.mjs','icons.mjs','logo.svg','noodles.svg','crate.svg','style.css']
+const cacheName = prefix + '5'
+const files = ['index.html','app.mjs','demo.mjs','core.mjs','store.mjs','icons.mjs','sheets.mjs','cloud.mjs','logo.svg','noodles.svg','crate.svg','style.css']
 const types = {html:['text/html'],mjs:['text/javascript','application/javascript'],css:['text/css'],svg:['image/svg+xml']}
 const assetURL = name=>new URL(name,self.registration.scope).href
 

@@ -21,7 +21,7 @@ export function parseNumber(raw, decimals = 3) {
   return n
 }
 export function decimal(n, places = 3) {
-  const raw = String(Math.abs(n)).padStart(places+1,'0')
+  const raw = String(n < 0 ? -n : n).padStart(places+1,'0')
   const fraction = raw.slice(-places)
   return (n < 0 ? '-' : '') + raw.slice(0,-places) + '.' + fraction
 }
@@ -35,6 +35,10 @@ function safe(n) {
   return n
 }
 export const lineCost = (price, amount) => safe(Number((BigInt(price)*BigInt(amount)+500n)/1000n))
+// Reference costs can exceed the safe integer range even for a valid book
+// with zero stock. Keep the sum in cents as BigInt through display and CSV.
+export const recipeCost = (items,recipe) => recipe.reduce(
+  (total,r) => total+BigInt(lineCost(items.get(r.itemId).cost,r.amount)),0n)
 export const sum = (rows, fn) => rows.reduce((v,r) => safe(v+fn(r)),0)
 
 function shape(obj, keys) {
@@ -193,6 +197,13 @@ export function replay(book, today = day()) {
 export function validate(book) {
   check(new TextEncoder().encode(JSON.stringify(book)).length <= MAX_BYTES, '账本超过 12 MB 限制')
   return replay(book)
+}
+export function readBackupBytes(bytes) {
+  check(bytes instanceof Uint8Array && bytes.byteLength <= MAX_BYTES,'备份无效或超过 12 MB')
+  let text
+  try { text = new TextDecoder('utf-8',{fatal:true}).decode(bytes) }
+  catch { throw new Error('备份含无效的 UTF-8 编码，请使用未损坏的原始文件') }
+  return readBackup(text)
 }
 export function readBackup(raw) {
   check(new TextEncoder().encode(raw).length <= MAX_BYTES,'备份超过 12 MB')

@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises'
 import {createServer} from 'node:http'
 import assert from 'node:assert/strict'
 import {serve} from '../server.mjs'
+import {exerciseCloud} from './cloud-browser.mjs'
 
 const chrome=[process.env.CHROME,'C:/Program Files/Google/Chrome/Application/chrome.exe',
  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/chromium'].find(p=>p&&existsSync(p))
@@ -88,9 +89,11 @@ try{
     console.log('IMAGE'+data)
   }
   await send('Runtime.enable')
+  await send('Network.enable')
+  await send('Network.setBlockedURLs',{urls:['https://*','http://*.google.com/*','http://*.googleapis.com/*']})
   await viewport(1440,1000)
   const cached=()=>wait('document.querySelector("#offlineStatus")?.textContent.includes("离线缓存已就绪")')
-  const assets=['index.html','app.mjs','core.mjs','store.mjs','demo.mjs','icons.mjs','style.css','logo.svg','noodles.svg','crate.svg']
+  const assets=['index.html','app.mjs','core.mjs','store.mjs','demo.mjs','icons.mjs','sheets.mjs','cloud.mjs','style.css','logo.svg','noodles.svg','crate.svg']
   // Run only with the fixture or preview stopped. No network fallback can mask stale files.
   async function checkOfflineFiles(){
     const content=await js(`Promise.all(${JSON.stringify(assets)}.map(async name=>{
@@ -175,7 +178,6 @@ try{
     fixture.close()
     fixture.closeAllConnections()
   }
-  await send('Network.enable')
   await send('Network.setCacheDisabled',{cacheDisabled:true})
   await send('Page.navigate',{url:upgrade})
   await ready()
@@ -185,9 +187,9 @@ try{
   await checkOfflineFiles()
   await act('go:supplier')
   assert.match(await body(),/升级测试供应商/)
-  console.log('PASS update waiting, activation, scoped cleanup, 10 current assets offline and retained data',upgrade)
+  console.log('PASS update waiting, activation, scoped cleanup, 12 current assets offline and retained data',upgrade)
   await send('Network.setCacheDisabled',{cacheDisabled:false})
-  for(const name of ['app.mjs','core.mjs','store.mjs','demo.mjs','icons.mjs','sw.js']){
+  for(const name of ['app.mjs','core.mjs','store.mjs','demo.mjs','icons.mjs','sheets.mjs','cloud.mjs','sw.js']){
     const res=await fetch(url+name,{method:'HEAD'})
     assert.equal(res.status,200)
     assert.match(res.headers.get('content-type'),/^text\/javascript\b/)
@@ -305,14 +307,23 @@ try{
     assert.equal(JSON.parse(json).events.length,8)
     const upload=async data=>js(`{
       const picker=document.querySelector('#restore'),transfer=new DataTransfer()
-      transfer.items.add(new File([${JSON.stringify(data)}],'test.json',{type:'application/json'}))
+      const data=${JSON.stringify(data)}
+      transfer.items.add(new File([Array.isArray(data)?new Uint8Array(data):data],'test.json',{type:'application/json'}))
       picker.files=transfer.files;picker.dispatchEvent(new Event('change',{bubbles:true}))
     }`)
     await upload(json.replace('"amount":1235','"amount":-1'))
     await wait('document.querySelector("#fileError").innerText.includes("未恢复")')
     await upload('{')
     await wait('document.querySelector("#fileError").innerText.includes("JSON")')
+    const corrupted=Buffer.from(json)
+    const nameOffset=corrupted.indexOf('测试菜行')
+    assert.ok(nameOffset>0)
+    corrupted[nameOffset]=0xff
+    await upload([...corrupted])
+    await wait('document.querySelector("#fileError").innerText.includes("UTF-8")')
+    assert.equal(await js('document.querySelector("dialog").open'),false)
     assert.equal(await capture('backup'),json)
+    console.log('PASS damaged UTF-8 rejected before confirmation, original book retained')
     await go('stock')
     await newRow('count',{ref:'i2',amount:'0'})
     await go('backup')
@@ -330,6 +341,7 @@ try{
     await save()
     assert.equal(await capture('backup'),json)
     console.log('PASS report, search, CSV, JSON validation, cancel and replace')
+    await exerciseCloud({js,wait,go,act,click,save,newRow,screenFits,capture,json})
     await wait('navigator.serviceWorker.controller!==null')
     const beforeReload=await js('performance.timeOrigin')
     stop()
@@ -342,6 +354,9 @@ try{
     assert.match(await body(),/32\.10/)
     await go('backup')
     await cached()
+    assert.equal(await js('document.querySelector("#cloudBadge").textContent'), '表格 · 未上传')
+    assert.ok(await js(`document.querySelector('[data-cloud="load"]') && !window.google &&
+      !document.querySelector('script[src^="https:"]') && document.querySelector('#cloudPanel').innerText.includes('未连接')`))
     await send('Page.navigate',{url:url+'index.html?offline=1'})
     await wait('location.search==="?offline=1" && document.querySelector(".hero")!==null')
     await checkOfflineFiles()
@@ -374,6 +389,28 @@ try{
     assert.equal(await js('document.querySelectorAll("tbody tr").length'),9)
     assert.equal((await capture('csv')).split('\r\n').length,60)
     console.log('PASS pagination and full export')
+    // Reproduce the safe-integer overflow in the offline mobile dish list.
+    const extreme=JSON.parse(json)
+    const ingredient=extreme.events.find(e=>e.type==='item')
+    const dish=extreme.events.find(e=>e.type==='dish')
+    extreme.events=Array.from({length:100},(_,i)=>({...ingredient,name:'模拟原料'+i,
+      opening:0,cost:i===99?1:99999999}))
+    const recipe=extreme.events.map((_,i)=>({itemId:i+1,amount:i===99?500:999999999}))
+    extreme.events.push({...dish,recipe})
+    await go('backup')
+    await upload(JSON.stringify(extreme))
+    await wait('document.querySelector("dialog").open')
+    await click('[name=confirm]')
+    await save()
+    await go('dish')
+    assert.equal(await js('document.querySelector("tbody tr").cells[3].textContent'),'98999998911000.01')
+    assert.ok((await capture('csv')).includes('"98999998911000.01"'))
+    await act('edit:dish:101')
+    await wait('document.querySelector("#preview")?.innerText.includes("98,999,998,911,000.01")')
+    await screenFits()
+    await act('close')
+    await wait('!document.querySelector("#entry")')
+    console.log('PASS offline maximum recipe cost with exact cents in list, CSV and editor')
     const concurrent=await js(`(async()=>{
       const {openDB,read,commit}=await import('./store.mjs')
       const db=await openDB()

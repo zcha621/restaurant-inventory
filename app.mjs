@@ -1,7 +1,8 @@
-import {day, qty, money, decimal, parseNumber, lineCost, sum, types, replay, validate, readBackup, csv, MAX_BYTES, previewStock} from './core.mjs'
+import {day, qty, money, decimal, parseNumber, lineCost, recipeCost, sum, types, replay, validate, readBackupBytes, csv, MAX_BYTES, previewStock} from './core.mjs'
 import { openDB, read, commit } from './store.mjs'
 import { icon } from './icons.mjs'
 import { sample } from './demo.mjs'
+import { createCloud } from './cloud.mjs'
 
 const $ = (s,root=document)=>root.querySelector(s)
 const all = (s,root=document)=>[...root.querySelectorAll(s)]
@@ -11,6 +12,7 @@ const pages = {home:'首页',sale:'销售记录',purchase:'采购记录',stock:'
 const titles = {sale:'销售开单',purchase:'采购入库',count:'库存盘点',waste:'损耗登记',item:'新增商品',dish:'新增菜品',supplier:'新增供应商'}
 const values = map=>[...map.values()]
 let db, book, revision, state, example=false, page='home', collapsed=false, range=7
+const cloud=createCloud({local:()=>({book,revision,example}),current:()=>read(db),offerRestore,esc,notify})
 let query='', filter='', start='', end='', csvData=[], pending, busy=false, toastTimer, pageIndex=0, renderedDay
 const yuan = n=>'¥'+money(n)
 const button = (action,text,symbol,cls='',extra='')=>`<button type="button" class="${cls}" data-action="${action}" ${extra}>${symbol?icon(symbol,17):''}${text}</button>`
@@ -38,10 +40,11 @@ function render() {
   $('#app').innerHTML=`${nav()}<div class="shade" data-action="menu"></div><div class="shell">
     <header><div>${button('menu','','menu','bare','aria-label="切换导航"')}<b>${pages[page]}</b></div>
     <div class="tools"><span>${icon('calendar',17)}${now.toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'})}</span>
-    ${button('go:backup',example?'示例模式':'本机存储','local','bare')}<i>店</i></div></header>
+    ${button('go:backup',example?'示例模式':'<b id="cloudBadge">本机存储</b>','local','bare')}<i>店</i></div></header>
     <main>${example?`<div class="notice">示例账本 · 改动仅供试用，退出或刷新即丢弃${button('demo','退出示例','','link')}</div>`:''}
     ${page==='home'?dashboard():page==='backup'?backups():listPage()}</main></div>`
   if($('#results')) updateTable()
+  cloud.paint()
   document.title=pages[page]+' · 小满食账'
 }
 function navigate(key,selection='') {
@@ -61,7 +64,7 @@ function dashboard() {
   const amount=type=>sum(today.filter(b=>b.type===type),b=>b.total)
   const n=state.alerts.length
   return `<section class="hero"><h1>${h<6?'夜深了':h<12?'上午好':h<14?'中午好':h<18?'下午好':'晚上好'}，店长！</h1>
-    <p>${example?'当前使用虚构的练习数据。':`数据仅保存在当前浏览器，请定期备份。 ${button('go:backup','立即备份'+icon('up',15),'','link')}`}</p>
+    <p>${example?'当前使用虚构的练习数据。':`账本保存在当前浏览器，请定期备份。 ${button('go:backup','立即备份'+icon('up',15),'','link')}`}</p>
     <div class="actions">${button('new:sale','销售开单','plus','primary')}${['purchase','count','waste'].map(k=>button('new:'+k,titles[k],k)).join('')}</div></section>
     ${metrics([['今日销售额',yuan(amount('sale')),'coin','orange','sale'],['今日采购额',yuan(amount('purchase')),'purchase','green','purchase'],
       ['库存参考价值',yuan(state.value),'item','blue','stock'],['库存预警',`${n} <small>种</small>`,'alert','red','low']])}
@@ -162,13 +165,14 @@ async function setupOffline() {
     setOfflineStatus('未发现可用的离线缓存，请检查静态资源与存储权限。',true)
 }
 function backups() {
-  return `<section class="card info"><h1>本机账本</h1><p>仅保存在这台设备的当前浏览器、当前网站路径。没有账号、云同步或自动备份。清除网站数据、更换浏览器或设备可能导致数据丢失。</p>
+  return `<section class="card info"><h1>本机账本</h1><p>日常记账保存在当前浏览器。Google 表格快照可选，默认关闭。清除网站数据、更换浏览器或设备可能导致数据丢失。</p>
     <p>共 ${book.events.length} 条记录 · ${state.items.size} 种商品 · ${state.bills.length} 张购销单据</p>
     <p id="offlineStatus" role="status">${esc(offlineStatus)}</p>
     <h2>导出备份</h2><p>建议每天收档后、迁移或恢复前下载完整 JSON，妥善保管到其他安全位置。备份含供应商等明文信息。各列表的 CSV 仅供查看。</p>
     ${example?'示例模式下停用备份和恢复。':button('backup','下载完整 JSON','export','primary')+
     `<h2>从备份恢复</h2><p>恢复将替换整个当前账本，无法撤销。仅选择可信的小满食账 JSON 备份（上限 12 MB）。校验后需再次确认。</p>
     <input type="file" id="restore" accept=".json,application/json" aria-label="选择 JSON 备份"><p id="fileError" role="alert"></p>`}
+    ${example?'':'<section id="cloudPanel" aria-label="Google 表格备份"></section>'}
     <h2>记账口径</h2><p>${caveat} 库存按录入顺序即时变动，补录日期只影响报表归期。仅支持单店单机，请固定一个浏览器使用。</p></section>`
 }
 const caveat='参考成本按销售时的商品参考进价和实际扣料量估算。采购不会自动修改参考价。未扣除人工、房租、损耗及税费，不代表利润。'
@@ -238,7 +242,7 @@ function updateTable() {
     const rows=[]
     for(const d of values(state.dishes)) {
       const recipe=d.recipe.map(r=>{const i=state.items.get(r.itemId);return i.name+' '+qty(r.amount)+i.unit}).join('、')
-      if(match(d.name,recipe)) rows.push([d.name,decimal(d.price,2),recipe,decimal(sum(d.recipe,r=>lineCost(state.items.get(r.itemId).cost,r.amount)),2),edit(d)])
+      if(match(d.name,recipe)) rows.push([d.name,decimal(d.price,2),recipe,decimal(recipeCost(state.items,d.recipe),2),edit(d)])
     }
     html=table(['菜品名称','售价（元/份）','每份用料','参考成本（元）',''],rows)
   } else if(page==='item'||page==='stock') {
@@ -363,7 +367,7 @@ function preview() {
     }
     const e=makeEvent()
     if(type==='dish') {
-      text='每份参考成本 '+yuan(sum(e.recipe,r=>lineCost(state.items.get(r.itemId).cost,r.amount)))
+      text='每份参考成本 '+yuan(recipeCost(state.items,e.recipe))
     } else {
       if(e.lines)text='<b>合计 '+yuan(sum(e.lines,r=>lineCost(r.price,r.amount)))+'</b>'
       if(e.lines?.some(r=>r.price===0))text+='<div role="alert">含零单价明细，请核实金额</div>'
@@ -372,11 +376,12 @@ function preview() {
     out.innerHTML=text
   } catch(err) {out.innerHTML=text+'<div role="alert">'+esc(err.message)+'</div>'}
 }
-async function save(next) {
+async function save(next,replacing) {
   const updated=validate(next)
   if(!example) revision=await commit(db,revision,next)
   state=updated
   book=next
+  if(!example)cloud.changed(replacing)
   modal.close()
   render()
 }
@@ -391,14 +396,17 @@ function download(filename,content,mime) {
 async function restore(file) {
   try {
     if(file.size>MAX_BYTES)throw new Error('备份超过 12 MB')
-    const restored=readBackup(await file.text())
+    const restored=readBackupBytes(new Uint8Array(await file.arrayBuffer()))
     if(example||page!=='backup')return
-    const s=replay(restored)
-    pending=restored
-    show('替换整个账本？',`<p>将移除当前 ${book.events.length} 条记录，改为「${esc(file.name)}」中的 ${restored.events.length} 条记录，包含 ${s.items.size} 种商品、${s.dishes.size} 道菜和 ${s.bills.length} 张购销单据。</p>
+    offerRestore(restored,file.name)
+  } catch(err) { if($('#fileError'))$('#fileError').textContent='未恢复：'+err.message }
+}
+function offerRestore(restored,source) {
+  const s=replay(restored)
+  pending=restored
+  show('替换整个账本？',`<p>将移除当前 ${book.events.length} 条记录，改为「${esc(source)}」中的 ${restored.events.length} 条记录，包含 ${s.items.size} 种商品、${s.dishes.size} 道菜和 ${s.bills.length} 张购销单据。</p>
       <p role="alert">此操作不可撤销，请先备份当前账本。</p>
       <label class="confirm"><input type="checkbox" required name="confirm">我确认用此备份替换全部本机数据</label>`,'确认替换','restore')
-  } catch(err) { if($('#fileError'))$('#fileError').textContent='未恢复：'+err.message }
 }
 function details(id) {
   const b=state.bills.find(r=>r.id===id)
@@ -408,6 +416,8 @@ function details(id) {
 }
 
 document.addEventListener('click',async ev=>{
+  const sheetAction=ev.target.closest('[data-cloud]')
+  if(sheetAction&&!busy)return cloud.act(sheetAction.dataset.cloud)
   const btn=ev.target.closest('[data-action]')
   if(!btn||busy)return
   const [action,key,arg]=btn.dataset.action.split(':')
@@ -441,7 +451,7 @@ document.addEventListener('click',async ev=>{
     preview()
   }
   if(action==='demo'){
-    if(!example) {book=sample();example=true}
+    if(!example) {cloud.disconnect();book=sample();example=true}
     else {
       try {const latest=await read(db);validate(latest.book);book=latest.book;revision=latest.revision;example=false}
       catch(err){notify(err.message);return}
@@ -495,7 +505,7 @@ modal.addEventListener('submit',async ev=>{
   submit.disabled=true
   try {
     const replacing=ev.target.dataset.type==='restore'
-    await save(replacing?pending:append(makeEvent()))
+    await save(replacing?pending:append(makeEvent()),replacing)
     notify(replacing?'已恢复完整账本':example?'已保存到临时示例':'已保存到本机')
   } catch(err){$('#error').textContent=err.message}
   finally {busy=false;submit.disabled=false}

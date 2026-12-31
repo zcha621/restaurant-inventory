@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parent
 FILES = {
     "index.html": "text/html",
     "style.css": "text/css",
-    **dict.fromkeys(("app.mjs", "core.mjs", "store.mjs", "icons.mjs", "demo.mjs", "sw.js"), "text/javascript"),
+    **dict.fromkeys(("app.mjs", "core.mjs", "store.mjs", "icons.mjs", "sheets.mjs", "cloud.mjs", "demo.mjs", "sw.js"), "text/javascript"),
     **dict.fromkeys(("logo.svg", "crate.svg", "noodles.svg"), "image/svg+xml"),
 }
 
